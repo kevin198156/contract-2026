@@ -21,7 +21,18 @@ const el=id=>document.getElementById(id);
 let token='', code='', data=null, preview=null, ink=false, drawing=false, objectUrl=null, originalUrl=null, busy=false;
 const canvas=el('pad'), ctx=canvas.getContext('2d');ctx.lineCap='round';ctx.lineJoin='round';ctx.lineWidth=4;ctx.strokeStyle='#102c43';
 function obtain(hash){token=new URLSearchParams(hash.replace(/^#/,'')).get('token')||'';}
-if(window.google&&google.script&&google.script.url){google.script.url.getLocation(location=>obtain(location.hash||''));}
+if(window.google&&google.script&&google.script.url){
+  // Apps Script's nested frame can be wider than the visible mobile viewport.
+  function fitGoogleFrame(){
+    const frameWidth=window.innerWidth, screenWidth=Number(window.screen?.width)||frameWidth;
+    const narrow=frameWidth<=520||screenWidth<frameWidth;
+    const main=document.querySelector('main');
+    main.style.maxWidth=narrow?Math.min(frameWidth,screenWidth,frameWidth<=520?360:800)+'px':'';
+    main.style.marginInline=narrow?'0 auto':'';
+  }
+  fitGoogleFrame();window.addEventListener('resize',fitGoogleFrame);
+  google.script.url.getLocation(location=>obtain(location.hash||''));
+}
 else {obtain(location.hash); if(location.hash) history.replaceState(null,'',location.pathname);}
 function rpc(action,payload){
   if(window.google&&google.script&&google.script.run)return new Promise((resolve,reject)=>google.script.run.withSuccessHandler(r=>{if(r&&r.ok)resolve(r.result);else reject(Error(r?.message||'無法完成操作'));}).withFailureHandler(()=>reject(Error('連線失敗，請稍後重試'))).rpc(action,payload));
