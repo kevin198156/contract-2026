@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer"><title>睿思電子簽約</title>
+<style>
+:root{font-family:system-ui,"Microsoft JhengHei",sans-serif;color:#23352f;background:#f0f5f2}
+*{box-sizing:border-box}body{margin:0}main{max-width:800px;margin:auto;padding:22px 16px 64px}header{padding:12px 0 20px;border-bottom:1px solid #a9c3b5}h1{font-size:25px;margin:0 0 8px}h2{font-size:19px;margin:0 0 12px}p{line-height:1.6}section{margin:18px 0;background:#fff;border-radius:12px;padding:20px;box-shadow:0 1px 5px #182f2420}label{display:block;margin:12px 0}input[type=password]{width:100%;font:inherit;padding:12px;border:1px solid #889d90;border-radius:6px;text-transform:uppercase}button,a.action{display:inline-block;background:#176348;color:#fff;border:none;border-radius:7px;font:inherit;font-weight:600;padding:12px 16px;margin:8px 6px 4px 0;text-decoration:none;cursor:pointer}button.secondary{background:#e3ece6;color:#214937}button:disabled{opacity:.45;cursor:default}.small{font-size:14px;color:#52665b}.page{position:relative;margin:15px 0;border:1px solid #bacdc3}.page img{width:100%;display:block}.page .overlay{position:absolute;object-fit:contain}.page .date{position:absolute;background:#fff;color:#111;font-size:clamp(6px,1.5vw,12px);white-space:nowrap;display:flex;align-items:center}.page-number{text-align:center;font-size:13px;color:#52665b}canvas{width:100%;height:auto;border:1px solid #6e8377;border-radius:8px;touch-action:none;display:block;background:#fff}#message{min-height:1.5em;color:#9c342a;overflow-wrap:anywhere}#receipt{overflow-wrap:anywhere}iframe{width:100%;height:55vh;border:1px solid #b8c9be}input[type=checkbox]{width:18px;height:18px;vertical-align:middle;margin-right:5px}[hidden]{display:none!important}
+</style>
+</head>
+<body><main><header><h1>睿思電子簽約</h1><div id="info" class="small">個別契約驗證與電子簽署</div></header>
+<section id="login"><h2>驗證簽約身分</h2><p>請使用公司提供的專屬網址及另行提供的驗證碼。</p><label>驗證碼<input id="code" type="password" autocomplete="off" maxlength="12" autocapitalize="characters"></label><button id="open">開啟契約</button></section>
+<section id="document" hidden><h2>閱讀完整契約</h2><a id="originalDownload" class="action" download="contract-original.pdf" target="_blank" rel="noopener">開啟／下載完整原始 PDF</a><div id="pages"></div><label><input id="consent" type="checkbox"><span id="consentText"></span></label></section>
+<section id="sign" hidden><h2>手寫簽名</h2><p class="small">請在下方簽名。系統會將簽名及日期套用至主文與薪資附件的兩處乙方欄位。</p><canvas id="pad" width="640" height="200" aria-label="手寫簽名區"></canvas><button id="clear" class="secondary">清除簽名</button><button id="preview">產生簽署預覽</button></section>
+<section id="review" hidden><h2>簽署預覽</h2><p id="date"></p><div id="markedPages"></div><a id="previewDownload" class="action" download="contract-preview.pdf" target="_blank" rel="noopener">開啟／下載完整 PDF 預覽</a><label><input id="confirm" type="checkbox">我已確認兩處簽署位置及預覽內容，正式送件。</label><button id="submit">確認送件</button><button id="back" class="secondary">返回修改</button></section>
+<section id="done" hidden><h2>已取得儲存回執</h2><p id="receipt"></p><p>公司將完成雙方簽署程序後提供完整副本。</p></section>
+<p id="message" role="alert" aria-live="polite"></p></main>
+<script>
+'use strict';
+const el=id=>document.getElementById(id);
+let token='', code='', data=null, preview=null, ink=false, drawing=false, objectUrl=null, originalUrl=null, busy=false;
+const canvas=el('pad'), ctx=canvas.getContext('2d');ctx.lineCap='round';ctx.lineJoin='round';ctx.lineWidth=4;ctx.strokeStyle='#102c43';
+function obtain(hash){token=new URLSearchParams(hash.replace(/^#/,'')).get('token')||'';}
+if(window.google&&google.script&&google.script.url){google.script.url.getLocation(location=>obtain(location.hash||''));}
+else {obtain(location.hash); if(location.hash) history.replaceState(null,'',location.pathname);}
+function rpc(action,payload){
+  if(window.google&&google.script&&google.script.run)return new Promise((resolve,reject)=>google.script.run.withSuccessHandler(r=>{if(r&&r.ok)resolve(r.result);else reject(Error(r?.message||'無法完成操作'));}).withFailureHandler(()=>reject(Error('連線失敗，請稍後重試'))).rpc(action,payload));
+  return fetch('/api/'+action,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),cache:'no-store'}).then(r=>r.json()).then(r=>{if(!r.ok)throw Error(r.message);return r.result;});
+}
+async function run(fn){if(busy)return;busy=true;el('message').textContent='處理中，請稍候…';document.querySelectorAll('button').forEach(b=>b.disabled=true);
+  try{await fn();el('message').textContent='';}catch(e){el('message').textContent=e.message||'連線失敗，請稍後重試';}finally{busy=false;document.querySelectorAll('button').forEach(b=>b.disabled=false);}}
+function show(id,yes){el(id).hidden=!yes;}
+function creds(){return {token, code};}
+function place(parent,box,slot,extra){const [pw,ph]=slot.pageSize;const [x,y,w,h]=box;Object.assign(extra.style,{left:(100*x/pw)+'%',top:(100*(ph-y-h)/ph)+'%',width:(100*w/pw)+'%',height:(100*h/ph)+'%'});parent.appendChild(extra);}
+function render(container,signature,date){
+  container.replaceChildren();
+  for(let i=0;i<data.pages.length;i++){
+    const page=document.createElement('div');page.className='page';
+    const img=document.createElement('img');img.alt='契約第 '+(i+1)+' 頁';img.src='data:image/png;base64,'+data.pages[i];page.appendChild(img);
+    if(signature)for(const slot of data.slots.filter(s=>s.page===i+1)){
+      const sig=document.createElement('img');sig.className='overlay';sig.src=signature;sig.alt='乙方簽名';place(page,slot.signature,slot,sig);
+      const boxes=slot.dateFields||[slot.date], parts=slot.dateFields?date.split('/'):[date];
+      boxes.forEach((box,index)=>{const d=document.createElement('span');d.className='date';d.textContent=parts[index];d.style.justifyContent='center';place(page,box,slot,d);});
+    }
+    const num=document.createElement('p');num.className='page-number';num.textContent='第 '+(i+1)+' / '+data.pages.length+' 頁';container.append(page,num);
+  }
+}
+function pdfUrl(base64){return URL.createObjectURL(new Blob([Uint8Array.from(atob(base64),c=>c.charCodeAt(0))],{type:'application/pdf'}));}
+function finish(receipt){for(const id of ['login','document','sign','review'])show(id,false);show('done',true);el('receipt').textContent='回執 '+receipt.receiptId+'｜'+receipt.date+'｜'+receipt.storage;code='';token='';data=null;preview=null;if(originalUrl)URL.revokeObjectURL(originalUrl);if(objectUrl)URL.revokeObjectURL(objectUrl);}
+el('open').onclick=()=>run(async()=>{code=el('code').value.trim().toUpperCase();const result=await rpc('load',creds());
+  el('code').value='';if(result.state==='signed')return finish(result.receipt);data=result;el('info').textContent=data.year+' 年度｜'+data.version+'｜'+data.name;
+  el('consentText').textContent=data.consentText;if(originalUrl)URL.revokeObjectURL(originalUrl);originalUrl=pdfUrl(data.pdf);el('originalDownload').href=originalUrl;render(el('pages'));show('login',false);show('document',true);show('sign',true);});
+function point(e){const r=canvas.getBoundingClientRect();return [(e.clientX-r.left)*canvas.width/r.width,(e.clientY-r.top)*canvas.height/r.height];}
+canvas.addEventListener('pointerdown',e=>{e.preventDefault();if(busy||!e.isPrimary)return;drawing=true;canvas.setPointerCapture(e.pointerId);ctx.beginPath();ctx.moveTo(...point(e));});
+canvas.addEventListener('pointermove',e=>{if(!drawing)return;e.preventDefault();ctx.lineTo(...point(e));ctx.stroke();ink=true;});
+for(const event of ['pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(event,()=>{drawing=false;});
+el('clear').onclick=()=>{ctx.clearRect(0,0,canvas.width,canvas.height);ink=false;};
+el('preview').onclick=()=>run(async()=>{if(!ink||!el('consent').checked)throw Error('請閱讀、同意並完成手寫簽名');const signature=canvas.toDataURL('image/png');
+  preview=await rpc('preview',{...creds(),sourceHash:data.sourceHash,consent:true,signature});if(preview.state==='signed')return finish(preview.receipt);
+  el('date').textContent='實際簽署日期（民國） '+preview.date;render(el('markedPages'),signature,preview.date);if(objectUrl)URL.revokeObjectURL(objectUrl);
+  objectUrl=pdfUrl(preview.pdf);el('previewDownload').href=objectUrl;
+  el('confirm').checked=false;show('document',false);show('sign',false);show('review',true);el('review').scrollIntoView();});
+el('back').onclick=()=>{show('review',false);show('document',true);show('sign',true);el('confirm').checked=false;};
+el('submit').onclick=()=>run(async()=>{if(!el('confirm').checked)throw Error('請確認預覽後送件');const result=await rpc('submit',{...creds(),sourceHash:data.sourceHash,previewHash:preview.hash,confirm:true});if(result.state!=='signed')throw Error('尚未取得儲存回執');finish(result.receipt);});
+</script></body></html>
