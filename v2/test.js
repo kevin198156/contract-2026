@@ -68,6 +68,13 @@ async function main(){
    assert.match(await page.locator('#receipt').innerText(),/LOCAL_TEST/);
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390);
    pass('mobile viewport and LINE-like user agent browser flow, actual receipt shown (emulation only)');
+   const embedded=await browser.newPage({viewport:{width:488,height:844}});
+   await embedded.addInitScript(()=>{window.google={script:{url:{getLocation:cb=>cb({hash:location.hash})}}};});
+   await embedded.goto('http://127.0.0.1:8766/');
+   const main=await embedded.locator('main').boundingBox();
+   assert.ok(main.width<=360&&main.x+main.width<=390);
+   assert.ok((await embedded.locator('#code').boundingBox()).x+(await embedded.locator('#code').boundingBox()).width<=390);
+   pass('oversized Apps Script inner frame keeps the complete form within a narrow visible viewport');
    await browser.close();
   }finally{await browser.close();}
  }finally{server.kill();}
