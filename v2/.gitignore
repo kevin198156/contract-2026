@@ -1,0 +1,12 @@
+runtime/
+runtime-bundle-viewer.js
+gas-build/
+node_modules/
+*.log
+.env
+*.pdf
+*.png
+*.jpg
+*.jpeg
+*.zip
+auth-private.json
