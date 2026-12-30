@@ -28,6 +28,8 @@ const context=vm.createContext({console,Uint8Array,ArrayBuffer,Date,
 });
 for(const n of ['PdfLib.gs','Core.gs','Mark.gs','Adapter.gs','TestSeed.gs'])vm.runInContext(fs.readFileSync(path.join(__dirname,'gas-build',n),'utf8'),context,{filename:n});
 async function main(){
+ for(const year of [116,117])files.set('configured-'+year,{metadata:{id:'configured-'+year,name:'test-'+year,parents:['test-parent'],mimeType:'application/vnd.google-apps.folder',shared:false,trashed:false},bytes:Buffer.alloc(0)});
+ props.set('RISIGN_ARCHIVE',JSON.stringify({'NSTC:TEST:116':{id:'configured-116',parent:'test-parent'},'NSTC:TEST:117':{id:'configured-117',parent:'test-parent'}}));
  context.seedRecords_();assert.equal(context.status_().length,3);
  const read=id=>JSON.parse(fs.readFileSync(file('private/'+id+'.json'),'utf8'));
  const {token,code}=read('TEST-116-A'), a={token,code};
@@ -48,6 +50,10 @@ async function main(){
  assert.equal(record.receipt.storage,'GOOGLE_DRIVE_TEST');
  assert.equal(files.get(record.receipt.pdf).metadata.parents[0], files.get(record.receipt.audit).metadata.parents[0]);
  assert.equal(env.hash(files.get(record.receipt.pdf).bytes),preview.result.hash);
+ assert.equal(files.get(record.receipt.pdf).metadata.name,doc.name+'_116年度勞動契約.pdf');
+ assert.equal(files.get(record.receipt.pdf).metadata.parents[0],'configured-116');
+ assert.throws(()=>context.gasStore_().folder(118),/not configured/);
+ assert.equal(context.gasStore_().signedName({id:'TEST-116-A-R2',name:doc.name,year:116,folder:'configured-116'}),doc.name+'_116年度勞動契約_補正_TEST-116-A-R2.pdf');
  assert.equal((await context.rpc('status_',{})).ok,false);
  assert.equal((await context.rpc('load',{token:read('TEST-117-A').token,code:read('TEST-117-A').code})).result.year,117);
  console.log('PASS GAS bundle: 3 records, private RPC boundary, year folders, PDF suite, preallocated IDs, outage recovery and readback. Google services simulated.');
