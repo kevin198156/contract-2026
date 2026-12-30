@@ -19,7 +19,7 @@ function gasStore_(){
   const equal=(a,b)=>{if(typeof a!=='string'||typeof b!=='string'||a.length!==b.length)return false;let diff=0;for(let i=0;i<a.length;i++)diff|=a.charCodeAt(i)^b.charCodeAt(i);return diff===0;};
   const request=(id,media)=>{
     if(!/^[a-zA-Z0-9_-]+$/.test(id))throw Error('Invalid file id');
-    const query=media?'alt=media':'fields=id,name,parents,mimeType,trashed';
+    const query=media?'alt=media':'fields=id,name,parents,mimeType,trashed,shared';
     const response=UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/files/'+id+'?'+query,{headers:{Authorization:'Bearer '+ScriptApp.getOAuthToken()},muteHttpExceptions:true});
     if(response.getResponseCode()===404&&!media)return null;
     if(response.getResponseCode()!==200)throw Error('Drive read failed');
@@ -27,6 +27,8 @@ function gasStore_(){
   };
   const reserve=(key)=>{const prop='file:'+hash(key);let id=props.getProperty(prop);if(!id){id=Drive.Files.generateIds({count:1,space:'drive'}).ids[0];props.setProperty(prop,id);}return id;};
   function putOnce(folder,name,bytes,type){
+    if(!Object.values(archive()).some(target=>target.id===folder))throw Error('Archive target not configured');
+    checkFolder(Object.values(archive()).find(target=>target.id===folder));
     const id=reserve(folder+'/'+name), before=request(id,false);
     if(!before){
       try{Drive.Files.create({id,name,parents:[folder],mimeType:type},Utilities.newBlob(signed(bytes),type,name),{fields:'id'});}
@@ -36,20 +38,29 @@ function gasStore_(){
     if(!after||after.trashed||after.name!==name||after.mimeType!==type||!after.parents.includes(folder)||!equal(hash(request(id,true)),hash(bytes)))throw Error('Drive storage verification failed');
     return id;
   }
-  function folder(year){
-    if(!/^\d{3}$/.test(String(year)))throw Error('Invalid year');
-    const name='RISIGN-'+mode+'-'+year;
-    const id=reserve('folder/'+name);
-    if(!request(id,false)){try{Drive.Files.create({id,name,mimeType:'application/vnd.google-apps.folder'},null,{fields:'id'});}catch(e){if(!request(id,false))throw e;}}
-    const actual=request(id,false);
-    if(!actual||actual.name!==name||actual.trashed)throw Error('Folder verification failed');
-    return id;
+  function archive(){return JSON.parse(props.getProperty('RISIGN_ARCHIVE')||'{}');}
+  function checkFolder(target){
+    if(!target||!target.id||!target.parent)throw Error('Archive target not configured');
+    const actual=request(target.id,false);
+    if(!actual||actual.trashed||actual.shared!==false||actual.mimeType!=='application/vnd.google-apps.folder'||!actual.parents?.includes(target.parent))throw Error('Archive folder access or location verification failed');
+    return target.id;
+  }
+  function folder(year,project='NSTC'){
+    if(!/^\d{3}$/.test(String(year))||!/^[A-Z0-9_-]+$/.test(project))throw Error('Invalid project or year');
+    return checkFolder(archive()[project+':'+mode+':'+year]);
+  }
+  function signedName(r){
+    if(typeof r.name!=='string'||!r.name.trim()||/[\\/:*?"<>|\x00-\x1f]/.test(r.name))throw Error('Invalid contract name');
+    if(folder(r.year,r.project||'NSTC')!==r.folder)throw Error('Archive mismatch');
+    const base=r.name.trim()+'_'+r.year+'年度勞動契約';
+    const earlier=Object.entries(props.getProperties()).filter(([k])=>k.startsWith('record:')).map(([,v])=>JSON.parse(v)).some(x=>x.id!==r.id&&x.folder===r.folder&&x.name===r.name&&(x.receipt||x.pending?.submittedAt));
+    return base+(earlier?'_補正_'+r.id:'')+'.pdf';
   }
   return {mode, storageKind:mode==='TEST'?'GOOGLE_DRIVE_TEST':'GOOGLE_DRIVE', now:()=>Date.now(), date:s=>{
       const parts=Utilities.formatDate(new Date(s),'Asia/Taipei','yyyy/MM/dd').split('/');return (Number(parts[0])-1911)+'/'+parts[1]+'/'+parts[2];
     }, hash,equal,utf8,encode:b=>Utilities.base64Encode(signed(b)),decode:s=>new Uint8Array(Utilities.base64Decode(s).map(x=>x&255)),
     find:key=>{const raw=props.getProperty('record:'+key);return raw?JSON.parse(raw):null;},save:r=>props.setProperty('record:'+r.tokenHash,JSON.stringify(r)),
-    read:id=>request(id,true),putOnce,folder,records:()=>Object.entries(props.getProperties()).filter(([k])=>k.startsWith('record:')).map(([,v])=>JSON.parse(v)),
+    read:id=>request(id,true),putOnce,folder,signedName,records:()=>Object.entries(props.getProperties()).filter(([k])=>k.startsWith('record:')).map(([,v])=>JSON.parse(v)),
     mark:(original,signature,slots,date)=>markPdf_(PDFLib,original,signature,slots,date)
   };
 }
@@ -62,13 +73,13 @@ function importRecord_(seed){
     if(existing.id===seed.id&&existing.tokenHash===seed.tokenHash&&existing.sourceHash===seed.sourceHash&&existing.codeHash===seed.codeHash&&existing.version===seed.version)return;
     throw Error('Record already exists');
   }
-  const folder=env.folder(seed.year),sourceBytes=env.decode(seed.sourceBase64);
+  const folder=env.folder(seed.year,seed.project||'NSTC'),sourceBytes=env.decode(seed.sourceBase64);
   if(env.hash(sourceBytes)!==seed.sourceHash)throw Error('Source mismatch');
   const source=env.putOnce(folder,seed.id+'-original.pdf',sourceBytes,'application/pdf');
   const pages=seed.pages.map((p,i)=>{
     const bytes=env.decode(p.base64);if(env.hash(bytes)!==p.hash)throw Error('Page mismatch');
     return {file:env.putOnce(folder,seed.id+'-page-'+(i+1)+'.png',bytes,'image/png'),hash:p.hash};});
-  const record={id:seed.id,synthetic:seed.synthetic,year:seed.year,version:seed.version,name:seed.name,expiresAt:seed.expiresAt,tokenHash:seed.tokenHash,
+  const record={id:seed.id,project:seed.project||'NSTC',synthetic:seed.synthetic,year:seed.year,version:seed.version,name:seed.name,expiresAt:seed.expiresAt,tokenHash:seed.tokenHash,
     codeHash:seed.codeHash,sourceHash:seed.sourceHash,slots:seed.slots,folder,source,pages,revoked:false};
   env.save(record);
 }
