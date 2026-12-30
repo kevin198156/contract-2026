@@ -99,11 +99,15 @@ function signingService(env) {
     if (!pending.submittedAt) {
       if (env.now()-Date.parse(pending.createdAt)>20*60*1000 || env.date(new Date(env.now()).toISOString())!==pending.date) fail('預覽已過期，請重新預覽');
       pending.submittedAt = new Date(env.now()).toISOString();
+      if (env.signedName) pending.signedName = env.signedName(r);
       env.save(r);
     }
     const bytes = env.read(pending.stage);
     if (!env.equal(env.hash(bytes), pending.outputHash)) fail('預覽完整性驗證失敗');
-    const pdf = verifiedPut(r, 'signed.pdf', bytes, 'application/pdf');
+    const pdf = pending.signedName
+      ? env.putOnce(r.folder, pending.signedName, bytes, 'application/pdf')
+      : verifiedPut(r, 'signed.pdf', bytes, 'application/pdf');
+    if (!env.equal(env.hash(env.read(pdf)), pending.outputHash)) fail('簽署檔讀回驗證失敗');
     const evidence = {record:r.id, year:r.year, version:r.version, name:r.name, sourceHash:r.sourceHash,
       signedHash:pending.outputHash, signatureHash:pending.signatureHash, consentText, confirmedAt:pending.submittedAt,
       signedDate:pending.date, authorization:'unique-link + separate verification code', pdf, storage:env.storageKind};
