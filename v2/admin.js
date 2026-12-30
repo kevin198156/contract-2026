@@ -38,7 +38,7 @@ async function add(c){
  write(source,bytes);render(file(source),file('source/'+id));
  const pages=Array.from({length:doc.getPageCount()},(_,i)=>{const f='source/'+id+'/page-'+(i+1)+'.png';return {file:f,hash:env.hash(env.read(f))};});
  const token=newToken(),code=newCode();
- const r={id,synthetic:c.synthetic,year:c.year,name:c.name,version:c.version,expiresAt:c.expiresAt,revoked:false,tokenHash:env.hash(token),codeHash:env.hash(token+':'+code),folder,source,sourceHash:env.hash(bytes),pages,slots:c.slots};
+ const r={id,project:c.project||'NSTC',synthetic:c.synthetic,year:c.year,name:c.name,version:c.version,expiresAt:c.expiresAt,revoked:false,tokenHash:env.hash(token),codeHash:env.hash(token+':'+code),folder,source,sourceHash:env.hash(bytes),pages,slots:c.slots};
  env.save(r);
  write('private/'+id+'.json',JSON.stringify({id,url:'http://127.0.0.1:8765/#token='+token,token,code},null,2));
  return id;
