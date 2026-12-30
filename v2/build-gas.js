@@ -38,7 +38,7 @@ for(const filename of seen.keys()){
 }
 write('THIRD_PARTY.txt',[...notices].map(p=>fs.readFileSync(p,'utf8')).join('\n\n'));
 const seed=records().filter(r=>(r.synthetic ?? r.id.startsWith('TEST-'))===!production).map(r=>({
-  synthetic:!production,id:r.id,year:r.year,version:r.version,name:r.name,
+  synthetic:!production,id:r.id,project:r.project||'NSTC',year:r.year,version:r.version,name:r.name,
   expiresAt:r.expiresAt,tokenHash:r.tokenHash,codeHash:r.codeHash,
   slots:r.slots,sourceHash:r.sourceHash,sourceBase64:env.encode(env.read(r.source)),
   pages:r.pages.map(p=>({hash:p.hash,base64:env.encode(env.read(p.file))}))
