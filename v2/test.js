@@ -17,6 +17,7 @@ async function main(){
  const aData=service.load(a),bData=service.load(b),cData=service.load(c);
  assert.equal(aData.pages.length,5);assert.notEqual(aData.sourceHash,bData.sourceHash);assert.equal(cData.year,117);pass('116 and 117 configuration, distinct source PDFs and five pages');
  assert.throws(()=>service.load({...a,code:b.code}));assert.throws(()=>service.load({...a,id:'TEST-116-B'}));assert.throws(()=>service.load({token:'bad',code:'bad'}));
+ assert.deepEqual(service.load({...a,code:''}),{state:'code-required'});
  await assert.rejects(service.preview({...a,sourceHash:bData.sourceHash,consent:true,signature:image()}));pass('authorization, forged fields and cross-person document hash rejected');
  await assert.rejects(service.preview({...a,sourceHash:aData.sourceHash,consent:false,signature:image()}));
  await assert.rejects(service.preview({...a,sourceHash:aData.sourceHash,consent:true,signature:'data:image/png;base64,AAAA'}));
@@ -48,6 +49,15 @@ async function main(){
  const oldest=rb.expiresAt;rb.expiresAt=new Date(Date.now()-1000).toISOString();env.save(rb);assert.throws(()=>service.load(b));rb.expiresAt=oldest;rb.revoked=true;env.save(rb);assert.throws(()=>service.load(b));rb.revoked=false;env.save(rb);
  for(let i=0;i<5;i++)assert.throws(()=>service.load({...b,code:'000000000000'}));assert.throws(()=>service.load(b),/暫停/);
  pass('tampered source, expiration, revocation, persistent verification lockout');
+ rb.lockedUntil=0;rb.codeRequired=false;env.save(rb);
+ const linkOnly={token:b.token,code:''};assert.equal(service.load(linkOnly).sourceHash,bData.sourceHash);
+ await assert.rejects(service.preview({...linkOnly,sourceHash:cData.sourceHash,consent:true,signature:image()}));
+ rb.revoked=true;env.save(rb);assert.throws(()=>service.load(linkOnly));rb.revoked=false;env.save(rb);
+ const linkPreview=await service.preview({...linkOnly,sourceHash:bData.sourceHash,consent:true,signature:image()});
+ const linkSubmit={...linkOnly,sourceHash:bData.sourceHash,previewHash:linkPreview.hash,confirm:true};
+ const linkReceipt=service.submit(linkSubmit);assert.deepEqual(service.submit(linkSubmit),linkReceipt);
+ const linkRecord=records().find(x=>x.id===rb.id);assert.equal(JSON.parse(env.read(linkRecord.receipt.audit)).authorization,'unique-link');
+ pass('optional code, token-only isolation, revocation, signing and accurate evidence');
  const server=spawn(process.execPath,[path.join(__dirname,'server.js')],{env:{...process.env,PORT:'8766'},stdio:'pipe'});
  try{
   await new Promise((resolve,reject)=>{server.stdout.once('data',resolve);server.once('error',reject);server.once('exit',()=>reject(Error('server exit')));});
@@ -56,6 +66,7 @@ async function main(){
   try{
    const context=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,userAgent:'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/132.0 Mobile Safari/537.36 Line/14.21.1'});
    const page=await context.newPage();await page.goto('http://127.0.0.1:8766/#token='+c.token);
+   await page.locator('#code').waitFor({state:'visible'});
    await page.locator('#code').fill(c.code);await page.locator('#open').click();
    await page.locator('#sign').waitFor({state:'visible'});assert.equal(await page.locator('#pages .page').count(),5);
    await page.locator('#consent').check();await page.locator('#pad').scrollIntoViewIfNeeded();
@@ -68,6 +79,9 @@ async function main(){
    assert.match(await page.locator('#receipt').innerText(),/LOCAL_TEST/);
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390);
    pass('mobile viewport and LINE-like user agent browser flow, actual receipt shown (emulation only)');
+   const linkPage=await context.newPage();await linkPage.goto('http://127.0.0.1:8766/#token='+b.token);
+   await linkPage.locator('#done').waitFor({state:'visible'});assert.match(await linkPage.locator('#receipt').innerText(),/LOCAL_TEST/);assert.equal(await linkPage.locator('#login').isVisible(),false);
+   pass('token-only mobile URL opens automatically and recovers signed receipt');
    const embedded=await browser.newPage({viewport:{width:488,height:844}});
    await embedded.addInitScript(()=>{window.google={script:{url:{getLocation:cb=>cb({hash:location.hash})}}};});
    await embedded.goto('http://127.0.0.1:8766/');

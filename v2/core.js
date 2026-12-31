@@ -6,12 +6,15 @@ function signingService(env) {
     if (!p || typeof p !== 'object' || Array.isArray(p) ||
       Object.keys(p).some(k => !keys.includes(k)) || keys.some(k => !(k in p))) fail('請求格式不正確');
   }
-  function auth(p) {
+  function auth(p, allowCodePrompt = false) {
     if (typeof p.token !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(p.token) ||
-      typeof p.code !== 'string' || !/^[A-Z0-9]{12}$/.test(p.code)) fail('授權或驗證碼無效');
+      typeof p.code !== 'string') fail('授權或驗證碼無效');
     const record = env.find(env.hash(p.token));
     if (!record || record.revoked || Date.parse(record.expiresAt) <= env.now()) fail('授權或驗證碼無效');
     if ((record.lockedUntil || 0) > env.now()) fail('驗證暫停，請稍後再試或聯絡公司');
+    if (record.codeRequired === false) return record;
+    if (allowCodePrompt && p.code === '') return null;
+    if (!/^[A-Z0-9]{12}$/.test(p.code)) fail('授權或驗證碼無效');
     if (!env.equal(record.codeHash, env.hash(p.token + ':' + p.code))) {
       record.failures = (record.failures || 0) + 1;
       if (record.failures >= 5) { record.lockedUntil = env.now() + 15 * 60 * 1000; record.failures = 0; }
@@ -50,7 +53,8 @@ function signingService(env) {
   }
   function load(p) {
     fields(p, ['token','code']);
-    const r = auth(p);
+    const r = auth(p, true);
+    if (!r) return {state:'code-required'};
     if (r.receipt) return completed(r);
     const original = source(r);
     const pages = r.pages.map(page => {
@@ -110,7 +114,7 @@ function signingService(env) {
     if (!env.equal(env.hash(env.read(pdf)), pending.outputHash)) fail('簽署檔讀回驗證失敗');
     const evidence = {record:r.id, year:r.year, version:r.version, name:r.name, sourceHash:r.sourceHash,
       signedHash:pending.outputHash, signatureHash:pending.signatureHash, consentText, confirmedAt:pending.submittedAt,
-      signedDate:pending.date, authorization:'unique-link + separate verification code', pdf, storage:env.storageKind};
+      signedDate:pending.date, authorization:r.codeRequired === false?'unique-link':'unique-link + separate verification code', pdf, storage:env.storageKind};
     const auditBytes = env.utf8(JSON.stringify(evidence,null,2));
     const audit = verifiedPut(r, 'evidence.json', auditBytes, 'application/json');
     r.receipt = {receiptId:r.id, date:pending.date, outputHash:pending.outputHash, storage:env.storageKind, pdf, audit, auditHash:env.hash(auditBytes)};

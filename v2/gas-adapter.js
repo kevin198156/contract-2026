@@ -80,7 +80,7 @@ function importRecord_(seed){
     const bytes=env.decode(p.base64);if(env.hash(bytes)!==p.hash)throw Error('Page mismatch');
     return {file:env.putOnce(folder,seed.id+'-page-'+(i+1)+'.png',bytes,'image/png'),hash:p.hash};});
   const record={id:seed.id,project:seed.project||'NSTC',synthetic:seed.synthetic,year:seed.year,version:seed.version,name:seed.name,expiresAt:seed.expiresAt,tokenHash:seed.tokenHash,
-    codeHash:seed.codeHash,sourceHash:seed.sourceHash,slots:seed.slots,folder,source,pages,revoked:false};
+    codeHash:seed.codeHash,codeRequired:seed.codeRequired!==false,sourceHash:seed.sourceHash,slots:seed.slots,folder,source,pages,revoked:false};
   env.save(record);
 }
 function status_(){const result=gasStore_().records().map(r=>({id:r.id,year:r.year,version:r.version,revoked:r.revoked,receipt:r.receipt||null}));console.log(JSON.stringify(result));return result;}

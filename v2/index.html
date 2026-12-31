@@ -9,7 +9,7 @@
 </style>
 </head>
 <body><main><header><h1>睿思電子簽約</h1><div id="info" class="small">個別契約驗證與電子簽署</div></header>
-<section id="login"><h2>驗證簽約身分</h2><p>請使用公司提供的專屬網址及另行提供的驗證碼。</p><label>驗證碼<input id="code" type="password" autocomplete="off" maxlength="12" autocapitalize="characters"></label><button id="open">開啟契約</button></section>
+<section id="login"><h2>開啟專屬契約</h2><p>請使用公司提供的專屬網址。若公司另有設定驗證碼，請輸入。</p><label>驗證碼<input id="code" type="password" autocomplete="off" maxlength="12" autocapitalize="characters"></label><button id="open">開啟契約</button></section>
 <section id="document" hidden><h2>閱讀完整契約</h2><a id="originalDownload" class="action" download="contract-original.pdf" target="_blank" rel="noopener">開啟／下載完整原始 PDF</a><div id="pages"></div><label><input id="consent" type="checkbox"><span id="consentText"></span></label></section>
 <section id="sign" hidden><h2>手寫簽名</h2><p class="small">請在下方簽名。系統會將簽名及日期套用至主文與薪資附件的兩處乙方欄位。</p><canvas id="pad" width="640" height="200" aria-label="手寫簽名區"></canvas><button id="clear" class="secondary">清除簽名</button><button id="preview">產生簽署預覽</button></section>
 <section id="review" hidden><h2>簽署預覽</h2><p id="date"></p><div id="markedPages"></div><a id="previewDownload" class="action" download="contract-preview.pdf" target="_blank" rel="noopener">開啟／下載完整 PDF 預覽</a><label><input id="confirm" type="checkbox">我已確認兩處簽署位置及預覽內容，正式送件。</label><button id="submit">確認送件</button><button id="back" class="secondary">返回修改</button></section>
@@ -31,9 +31,9 @@ if(window.google&&google.script&&google.script.url){
     main.style.marginInline=narrow?'0 auto':'';
   }
   fitGoogleFrame();window.addEventListener('resize',fitGoogleFrame);
-  google.script.url.getLocation(location=>obtain(location.hash||''));
+  google.script.url.getLocation(location=>{obtain(location.hash||'');openAutomatically();});
 }
-else {obtain(location.hash); if(location.hash) history.replaceState(null,'',location.pathname);}
+else {obtain(location.hash);}
 function rpc(action,payload){
   if(window.google&&google.script&&google.script.run)return new Promise((resolve,reject)=>google.script.run.withSuccessHandler(r=>{if(r&&r.ok)resolve(r.result);else reject(Error(r?.message||'無法完成操作'));}).withFailureHandler(()=>reject(Error('連線失敗，請稍後重試'))).rpc(action,payload));
   return fetch('/api/'+action,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),cache:'no-store'}).then(r=>r.json()).then(r=>{if(!r.ok)throw Error(r.message);return r.result;});
@@ -58,9 +58,12 @@ function render(container,signature,date){
 }
 function pdfUrl(base64){return URL.createObjectURL(new Blob([Uint8Array.from(atob(base64),c=>c.charCodeAt(0))],{type:'application/pdf'}));}
 function finish(receipt){for(const id of ['login','document','sign','review'])show(id,false);show('done',true);el('receipt').textContent='回執 '+receipt.receiptId+'｜'+receipt.date+'｜'+receipt.storage;code='';token='';data=null;preview=null;if(originalUrl)URL.revokeObjectURL(originalUrl);if(objectUrl)URL.revokeObjectURL(objectUrl);}
-el('open').onclick=()=>run(async()=>{code=el('code').value.trim().toUpperCase();const result=await rpc('load',creds());
+async function openContract(){const result=await rpc('load',creds());
+  if(result.state==='code-required'){show('login',true);return;}
   el('code').value='';if(result.state==='signed')return finish(result.receipt);data=result;el('info').textContent=data.year+' 年度｜'+data.version+'｜'+data.name;
-  el('consentText').textContent=data.consentText;if(originalUrl)URL.revokeObjectURL(originalUrl);originalUrl=pdfUrl(data.pdf);el('originalDownload').href=originalUrl;render(el('pages'));show('login',false);show('document',true);show('sign',true);});
+  el('consentText').textContent=data.consentText;if(originalUrl)URL.revokeObjectURL(originalUrl);originalUrl=pdfUrl(data.pdf);el('originalDownload').href=originalUrl;render(el('pages'));show('login',false);show('document',true);show('sign',true);}
+function openAutomatically(){if(!token)return;show('login',false);run(async()=>{try{await openContract();}catch(e){show('login',true);throw e;}});}
+el('open').onclick=()=>run(async()=>{code=el('code').value.trim().toUpperCase();await openContract();});
 function point(e){const r=canvas.getBoundingClientRect();return [(e.clientX-r.left)*canvas.width/r.width,(e.clientY-r.top)*canvas.height/r.height];}
 canvas.addEventListener('pointerdown',e=>{e.preventDefault();if(busy||!e.isPrimary)return;drawing=true;canvas.setPointerCapture(e.pointerId);ctx.beginPath();ctx.moveTo(...point(e));});
 canvas.addEventListener('pointermove',e=>{if(!drawing)return;e.preventDefault();ctx.lineTo(...point(e));ctx.stroke();ink=true;});
@@ -73,4 +76,5 @@ el('preview').onclick=()=>run(async()=>{if(!ink||!el('consent').checked)throw Er
   el('confirm').checked=false;show('document',false);show('sign',false);show('review',true);el('review').scrollIntoView();});
 el('back').onclick=()=>{show('review',false);show('document',true);show('sign',true);el('confirm').checked=false;};
 el('submit').onclick=()=>run(async()=>{if(!el('confirm').checked)throw Error('請確認預覽後送件');const result=await rpc('submit',{...creds(),sourceHash:data.sourceHash,previewHash:preview.hash,confirm:true});if(result.state!=='signed')throw Error('尚未取得儲存回執');finish(result.receipt);});
+if(!(window.google&&google.script&&google.script.url)){openAutomatically();if(location.hash)history.replaceState(null,'',location.pathname);}
 </script></body></html>
