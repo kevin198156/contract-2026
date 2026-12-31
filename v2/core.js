@@ -47,9 +47,10 @@ function signingService(env) {
   }
   function completed(r) {
     const receipt = r.receipt;
-    if (!env.equal(env.hash(env.read(receipt.pdf)), receipt.outputHash) ||
+    const pdfBytes = env.read(receipt.pdf);
+    if (!env.equal(env.hash(pdfBytes), receipt.outputHash) ||
         !env.equal(env.hash(env.read(receipt.audit)), receipt.auditHash)) fail('已簽文件讀回驗證失敗，請聯絡公司');
-    return {state:'signed', receipt:{receiptId:receipt.receiptId, date:receipt.date, outputHash:receipt.outputHash, storage:receipt.storage}};
+    return {state:'signed', receipt:{receiptId:receipt.receiptId, date:receipt.date, outputHash:receipt.outputHash, storage:receipt.storage, fileName:r.pending?.signedName||(r.id+'-signed.pdf'), pdf:env.encode(pdfBytes)}};
   }
   function load(p) {
     fields(p, ['token','code']);

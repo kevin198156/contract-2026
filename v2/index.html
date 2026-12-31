@@ -13,12 +13,12 @@
 <section id="document" hidden><h2>閱讀完整契約</h2><a id="originalDownload" class="action" download="contract-original.pdf" target="_blank" rel="noopener">開啟／下載完整原始 PDF</a><div id="pages"></div><label><input id="consent" type="checkbox"><span id="consentText"></span></label></section>
 <section id="sign" hidden><h2>手寫簽名</h2><p class="small">請在下方簽名。系統會將簽名及日期套用至主文與薪資附件的兩處乙方欄位。</p><canvas id="pad" width="640" height="200" aria-label="手寫簽名區"></canvas><button id="clear" class="secondary">清除簽名</button><button id="preview">產生簽署預覽</button></section>
 <section id="review" hidden><h2>簽署預覽</h2><p id="date"></p><div id="markedPages"></div><a id="previewDownload" class="action" download="contract-preview.pdf" target="_blank" rel="noopener">開啟／下載完整 PDF 預覽</a><label><input id="confirm" type="checkbox">我已確認兩處簽署位置及預覽內容，正式送件。</label><button id="submit">確認送件</button><button id="back" class="secondary">返回修改</button></section>
-<section id="done" hidden><h2>已取得儲存回執</h2><p id="receipt"></p><p>公司將完成雙方簽署程序後提供完整副本。</p></section>
+<section id="done" hidden><h2>已取得儲存回執</h2><p id="receipt"></p><a id="signedDownload" class="action" download="signed-contract.pdf" target="_blank" rel="noopener" hidden>下載完整雙方簽署契約 PDF</a><p>本件已完成雙方簽署並自動歸檔，請點選上方按鈕下載完整契約留存。</p></section>
 <p id="message" role="alert" aria-live="polite"></p></main>
 <script>
 'use strict';
 const el=id=>document.getElementById(id);
-let token='', code='', data=null, preview=null, ink=false, drawing=false, objectUrl=null, originalUrl=null, busy=false;
+let token='', code='', data=null, preview=null, ink=false, drawing=false, objectUrl=null, originalUrl=null, signedUrl=null, busy=false;
 const canvas=el('pad'), ctx=canvas.getContext('2d');ctx.lineCap='round';ctx.lineJoin='round';ctx.lineWidth=4;ctx.strokeStyle='#102c43';
 function obtain(hash){token=new URLSearchParams(hash.replace(/^#/,'')).get('token')||'';}
 if(window.google&&google.script&&google.script.url){
@@ -57,7 +57,7 @@ function render(container,signature,date){
   }
 }
 function pdfUrl(base64){return URL.createObjectURL(new Blob([Uint8Array.from(atob(base64),c=>c.charCodeAt(0))],{type:'application/pdf'}));}
-function finish(receipt){for(const id of ['login','document','sign','review'])show(id,false);show('done',true);el('receipt').textContent='回執 '+receipt.receiptId+'｜'+receipt.date+'｜'+receipt.storage;code='';token='';data=null;preview=null;if(originalUrl)URL.revokeObjectURL(originalUrl);if(objectUrl)URL.revokeObjectURL(objectUrl);}
+function finish(receipt){for(const id of ['login','document','sign','review'])show(id,false);show('done',true);el('receipt').textContent='回執 '+receipt.receiptId+'｜'+receipt.date+'｜'+receipt.storage;if(signedUrl)URL.revokeObjectURL(signedUrl);if(receipt.pdf){signedUrl=pdfUrl(receipt.pdf);el('signedDownload').href=signedUrl;el('signedDownload').download=receipt.fileName||'signed-contract.pdf';el('signedDownload').hidden=false;}code='';token='';data=null;preview=null;if(originalUrl)URL.revokeObjectURL(originalUrl);if(objectUrl)URL.revokeObjectURL(objectUrl);}
 async function openContract(){const result=await rpc('load',creds());
   if(result.state==='code-required'){show('login',true);return;}
   el('code').value='';if(result.state==='signed')return finish(result.receipt);data=result;el('info').textContent=data.year+' 年度｜'+data.version+'｜'+data.name;

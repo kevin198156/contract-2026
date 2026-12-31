@@ -84,10 +84,11 @@ async function main(){
    await page.screenshot({path:path.join(temp,'mobile-review.png'),fullPage:true});
    await page.locator('#confirm').check();await page.locator('#submit').click();await page.locator('#done').waitFor({state:'visible'});
    assert.match(await page.locator('#receipt').innerText(),/LOCAL_TEST/);
+   assert.match(await page.locator('#signedDownload').getAttribute('href'),/^blob:/);
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390);
    pass('mobile viewport and LINE-like user agent browser flow, actual receipt shown (emulation only)');
    const linkPage=await context.newPage();await linkPage.goto('http://127.0.0.1:8766/#token='+b.token);
-   await linkPage.locator('#done').waitFor({state:'visible'});assert.match(await linkPage.locator('#receipt').innerText(),/LOCAL_TEST/);assert.equal(await linkPage.locator('#login').isVisible(),false);
+   await linkPage.locator('#done').waitFor({state:'visible'});assert.match(await linkPage.locator('#receipt').innerText(),/LOCAL_TEST/);assert.match(await linkPage.locator('#signedDownload').getAttribute('href'),/^blob:/);assert.equal(await linkPage.locator('#login').isVisible(),false);
    pass('token-only mobile URL opens automatically and recovers signed receipt');
    const embedded=await browser.newPage({viewport:{width:488,height:844}});
    await embedded.addInitScript(()=>{window.google={script:{url:{getLocation:cb=>cb({hash:location.hash})}}};});
