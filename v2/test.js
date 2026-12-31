@@ -71,6 +71,13 @@ async function main(){
    await page.locator('#sign').waitFor({state:'visible'});assert.equal(await page.locator('#pages .page').count(),5);
    await page.locator('#consent').check();await page.locator('#pad').scrollIntoViewIfNeeded();
    const box=await page.locator('#pad').boundingBox();
+   const cdp=await context.newCDPSession(page);
+   await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:Math.round(box.x+20),y:Math.round(box.y+20),id:0}]});
+   for(let s=1;s<=6;s++)await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:Math.round(box.x+20+s*22),y:Math.round(box.y+20+s*8),id:0}]});
+   await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+   assert.ok(await page.evaluate(()=>[...document.getElementById('pad').getContext('2d').getImageData(0,0,640,200).data].some((v,i)=>i%4===3&&v>0)));
+   await page.locator('#clear').click();
+   assert.equal(await page.evaluate(()=>[...document.getElementById('pad').getContext('2d').getImageData(0,0,640,200).data].some((v,i)=>i%4===3&&v>0)),false);
    await page.mouse.move(box.x+20,box.y+50);await page.mouse.down();for(let x=21;x<box.width-20;x+=4)await page.mouse.move(box.x+x,box.y+50+20*Math.sin(x/12));await page.mouse.up();
    await page.locator('#preview').click();await page.locator('#review').waitFor({state:'visible'});
    assert.equal(await page.locator('#markedPages .overlay').count(),2);assert.equal(await page.locator('#markedPages .date').count(),6);
