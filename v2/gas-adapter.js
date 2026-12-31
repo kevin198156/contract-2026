@@ -26,16 +26,34 @@ function gasStore_(){
     return media?new Uint8Array(response.getContent().map(x=>x&255)):JSON.parse(response.getContentText());
   };
   const reserve=(key)=>{const prop='file:'+hash(key);let id=props.getProperty(prop);if(!id){id=Drive.Files.generateIds({count:1,space:'drive'}).ids[0];props.setProperty(prop,id);}return id;};
+  const records=()=>Object.entries(props.getProperties()).filter(([k])=>k.startsWith('record:')).map(([,v])=>JSON.parse(v));
+  const ensureFolder=(parentId,name)=>{
+    const key='sub:'+hash(parentId+'/'+name);
+    let id=props.getProperty(key);
+    if(id){const actual=request(id,false);if(actual&&!actual.trashed&&actual.shared===false&&actual.mimeType==='application/vnd.google-apps.folder'&&actual.parents?.includes(parentId))return id;}
+    const created=Drive.Files.create({name,parents:[parentId],mimeType:'application/vnd.google-apps.folder'},null,{fields:'id'});
+    props.setProperty(key,created.id);return created.id;
+  };
+  const routeFolder=(folder,name)=>{
+    const m=name.match(/^([A-Z0-9-]+)-(?:preview-[a-f0-9]+\.pdf|evidence\.json)$/);
+    if(m)return ensureFolder(ensureFolder(folder,'_簽署佐證與系統紀錄'),m[1]);
+    if(!/-original\.pdf$/.test(name)&&!/-page-\d+\.png$/.test(name)&&/\.pdf$/.test(name)){
+      const r=records().find(x=>x.pending?.signedName===name||name.startsWith(x.name.trim()+'_'+x.year+'年度勞動契約'));
+      if(r){const n=r.id.match(/-(\d+)$/);return ensureFolder(folder,(n?n[1]:r.id)+'_'+r.name.trim());}
+    }
+    return folder;
+  };
   function putOnce(folder,name,bytes,type){
     if(!Object.values(archive()).some(target=>target.id===folder))throw Error('Archive target not configured');
     checkFolder(Object.values(archive()).find(target=>target.id===folder));
-    const id=reserve(folder+'/'+name), before=request(id,false);
+    const targetFolder=routeFolder(folder,name);
+    const id=reserve(targetFolder+'/'+name), before=request(id,false);
     if(!before){
-      try{Drive.Files.create({id,name,parents:[folder],mimeType:type},Utilities.newBlob(signed(bytes),type,name),{fields:'id'});}
+      try{Drive.Files.create({id,name,parents:[targetFolder],mimeType:type},Utilities.newBlob(signed(bytes),type,name),{fields:'id'});}
       catch(e){if(!request(id,false))throw e;}
     }
     const after=request(id,false);
-    if(!after||after.trashed||after.name!==name||after.mimeType!==type||!after.parents.includes(folder)||!equal(hash(request(id,true)),hash(bytes)))throw Error('Drive storage verification failed');
+    if(!after||after.trashed||after.name!==name||after.mimeType!==type||!after.parents.includes(targetFolder)||!equal(hash(request(id,true)),hash(bytes)))throw Error('Drive storage verification failed');
     return id;
   }
   function archive(){return JSON.parse(props.getProperty('RISIGN_ARCHIVE')||'{}');}
@@ -52,7 +70,7 @@ function gasStore_(){
   function signedName(r){
     if(typeof r.name!=='string'||!r.name.trim()||/[\\/:*?"<>|\x00-\x1f]/.test(r.name))throw Error('Invalid contract name');
     if(folder(r.year,r.project||'NSTC')!==r.folder)throw Error('Archive mismatch');
-    const base=r.name.trim()+'_'+r.year+'年度勞動契約';
+    const base=r.name.trim()+'_'+r.year+'年度勞動契約_已簽署';
     const earlier=Object.entries(props.getProperties()).filter(([k])=>k.startsWith('record:')).map(([,v])=>JSON.parse(v)).some(x=>x.id!==r.id&&x.folder===r.folder&&x.name===r.name&&(x.receipt||x.pending?.submittedAt));
     return base+(earlier?'_補正_'+r.id:'')+'.pdf';
   }
@@ -60,7 +78,7 @@ function gasStore_(){
       const parts=Utilities.formatDate(new Date(s),'Asia/Taipei','yyyy/MM/dd').split('/');return (Number(parts[0])-1911)+'/'+parts[1]+'/'+parts[2];
     }, hash,equal,utf8,encode:b=>Utilities.base64Encode(signed(b)),decode:s=>new Uint8Array(Utilities.base64Decode(s).map(x=>x&255)),
     find:key=>{const raw=props.getProperty('record:'+key);return raw?JSON.parse(raw):null;},save:r=>props.setProperty('record:'+r.tokenHash,JSON.stringify(r)),
-    read:id=>request(id,true),putOnce,folder,signedName,records:()=>Object.entries(props.getProperties()).filter(([k])=>k.startsWith('record:')).map(([,v])=>JSON.parse(v)),
+    read:id=>request(id,true),putOnce,folder,signedName,records,
     mark:(original,signature,slots,date)=>markPdf_(PDFLib,original,signature,slots,date)
   };
 }

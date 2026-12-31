@@ -19,10 +19,11 @@ const context=vm.createContext({console,Uint8Array,ArrayBuffer,Date,
   return {getResponseCode:()=>code,getContentText:()=>JSON.stringify(f?.metadata),getContent:()=>signed(f?.bytes||[])};
  }},
  Drive:{Files:{generateIds:()=>({ids:['generated-'+(++nextId)]}),create:(metadata,data)=>{
-   if(files.has(metadata.id))throw Error('409');
+   const fid=metadata.id||('generated-'+(++nextId));
+   if(files.has(fid))throw Error('409');
    if(inject&&metadata.name.endsWith('evidence.json')){inject=false;throw Error('simulated outage');}
-   files.set(metadata.id,{metadata:{...metadata,trashed:false},bytes:data?Buffer.from(data.getBytes().map(n=>n&255)):Buffer.alloc(0)});created++;
-   return {id:metadata.id};
+   files.set(fid,{metadata:{shared:false,...metadata,id:fid,trashed:false},bytes:data?Buffer.from(data.getBytes().map(n=>n&255)):Buffer.alloc(0)});created++;
+   return {id:fid};
  }}},
  LockService:{getScriptLock:()=>({tryLock:()=>{if(locked)return false;locked=true;return true;},releaseLock:()=>{locked=false;}})}
 });
@@ -49,12 +50,16 @@ async function main(){
  assert.equal(created,count);
  const record=context.status_().find(r=>r.id==='TEST-116-A');
  assert.equal(record.receipt.storage,'GOOGLE_DRIVE_TEST');
- assert.equal(files.get(record.receipt.pdf).metadata.parents[0], files.get(record.receipt.audit).metadata.parents[0]);
+ const pdfFolder=files.get(files.get(record.receipt.pdf).metadata.parents[0]).metadata;
+ const auditFolder=files.get(files.get(record.receipt.audit).metadata.parents[0]).metadata;
+ assert.equal(pdfFolder.name,'TEST-116-A_'+doc.name);
+ assert.equal(pdfFolder.parents[0],'configured-116');
+ assert.equal(auditFolder.name,'TEST-116-A');
+ assert.equal(files.get(auditFolder.parents[0]).metadata.name,'_簽署佐證與系統紀錄');
  assert.equal(env.hash(files.get(record.receipt.pdf).bytes),preview.result.hash);
- assert.equal(files.get(record.receipt.pdf).metadata.name,doc.name+'_116年度勞動契約.pdf');
- assert.equal(files.get(record.receipt.pdf).metadata.parents[0],'configured-116');
+ assert.equal(files.get(record.receipt.pdf).metadata.name,doc.name+'_116年度勞動契約_已簽署.pdf');
  assert.throws(()=>context.gasStore_().folder(118),/not configured/);
- assert.equal(context.gasStore_().signedName({id:'TEST-116-A-R2',name:doc.name,year:116,folder:'configured-116'}),doc.name+'_116年度勞動契約_補正_TEST-116-A-R2.pdf');
+ assert.equal(context.gasStore_().signedName({id:'TEST-116-A-R2',name:doc.name,year:116,folder:'configured-116'}),doc.name+'_116年度勞動契約_已簽署_補正_TEST-116-A-R2.pdf');
  assert.equal((await context.rpc('status_',{})).ok,false);
  assert.equal((await context.rpc('load',{token:read('TEST-117-A').token,code:read('TEST-117-A').code})).result.year,117);
  const b=context.gasStore_().records().find(r=>r.id==='TEST-116-B');b.codeRequired=false;context.gasStore_().save(b);
